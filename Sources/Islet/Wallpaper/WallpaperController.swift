@@ -44,6 +44,12 @@ final class WallpaperController {
         observers.append(ws.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.screensAsleep = false; self?.updatePlayback() }
         })
+        // macOS keeps a picture per Space and `setDesktopImageURL` only changes the one in front, so a still
+        // is carried over to each Space the first time it is shown.
+        observers.append(ws.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.carryStillToThisSpace() }
+        })
+        carryStillToThisSpace()
         isLocked = SessionState.isScreenLocked
         rebuild()
         observeSettings()
@@ -224,21 +230,58 @@ final class WallpaperController {
     /// `mark` is what settings highlights (a built-in's id or the file's path).
     @discardableResult
     func applyStill(_ url: URL, mark: String) -> Bool {
-        var ok = !NSScreen.screens.isEmpty
+        let defaults = UserDefaults.standard
+        // What this Space showed before: other Spaces still showing it get the new picture when they come up.
+        var replaced = Set(defaults.stringArray(forKey: Self.replacedKey) ?? [])
+        if defaults.string(forKey: Self.fileKey) == nil { replaced.removeAll() }
         for screen in NSScreen.screens {
-            do {
-                try NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: [
-                    .imageScaling: NSImageScaling.scaleProportionallyUpOrDown.rawValue, .allowClipping: true,
-                ])
-            } catch {
-                ok = false
+            if let old = NSWorkspace.shared.desktopImageURL(for: screen), old.standardizedFileURL != url.standardizedFileURL {
+                replaced.insert(old.standardizedFileURL.path)
             }
         }
+        var ok = !NSScreen.screens.isEmpty
+        for screen in NSScreen.screens where !setPicture(url, on: screen) {
+            ok = false
+        }
         if ok {
+            defaults.set(url.path, forKey: Self.fileKey)
+            defaults.set(Array(replaced), forKey: Self.replacedKey)
             settings.wallpaperEnabled = false
             settings.wallpaperStill = mark
         }
         return ok
+    }
+
+    private static let fileKey = "wallpaperStillFile"
+    private static let replacedKey = "wallpaperStillReplaced"
+
+    private func setPicture(_ url: URL, on screen: NSScreen) -> Bool {
+        do {
+            try NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: [
+                .imageScaling: NSImageScaling.scaleProportionallyUpOrDown.rawValue, .allowClipping: true,
+            ])
+        } catch {
+            return false
+        }
+        return true
+    }
+
+    /// Gives the Space in front the chosen still if it still shows what was there before, one of macOS's own
+    /// pictures or an older Islet picture. A photo of the user's own on that Space is left alone.
+    private func carryStillToThisSpace() {
+        guard !settings.wallpaperEnabled, !settings.wallpaperStill.isEmpty,
+              let path = UserDefaults.standard.string(forKey: Self.fileKey),
+              FileManager.default.fileExists(atPath: path) else { return }
+        let ours = URL(fileURLWithPath: path).standardizedFileURL
+        let replaced = Set(UserDefaults.standard.stringArray(forKey: Self.replacedKey) ?? [])
+        let isletFolder = WallpaperLibrary.folder.deletingLastPathComponent().standardizedFileURL.path + "/"
+        for screen in NSScreen.screens {
+            guard let current = NSWorkspace.shared.desktopImageURL(for: screen)?.standardizedFileURL, current != ours else { continue }
+            let systemPicture = current.path.hasPrefix("/System/Library/Desktop Pictures/") || current.path.hasPrefix("/Library/Desktop Pictures/")
+            if replaced.contains(current.path) || current.path.hasPrefix(isletFolder) || systemPicture {
+                _ = setPicture(ours, on: screen)
+            }
+        }
     }
 
     /// Renders one of Islet's still pictures at the biggest screen's size (once) and puts it on the desktop.

@@ -83,32 +83,43 @@ struct WallpaperSettings: View {
     let wallpaper: WallpaperController
     @State private var syncing = false
     @State private var syncResult: String?
-    @State private var applying: String?
+    @State private var saving = false
+    @State private var saveResult: (ok: Bool, text: String)?
+    @State private var pending: Choice?
     @State private var dropTargeted = false
     private var library: WallpaperLibrary { wallpaper.library }
     private let columns = [GridItem(.adaptive(minimum: 112, maximum: 150), spacing: 10, alignment: .top)]
 
+    /// A wallpaper picked in the grid, waiting for *Kaydet*.
+    private enum Choice: Equatable {
+        case animated(WallpaperSource)
+        case video(URL)
+        case builtIn(StillWallpaper)
+        case image(URL)
+    }
+
     var body: some View {
         Form {
+            Section {
+                previewCard
+            } header: {
+                Text("Önizleme")
+            }
+
             Section {
                 Toggle("Hareketli duvar kâğıdı", isOn: $settings.wallpaperEnabled)
                 LazyVGrid(columns: columns, spacing: 12) {
                     ForEach(WallpaperSource.builtIn) { source in
-                        WallpaperTile(title: source.title, selected: settings.wallpaperEnabled && settings.wallpaperSource == source) {
+                        tile(.animated(source), title: source.title) {
                             GradientWallpaperView(style: source, isPaused: true)
-                        } action: {
-                            wallpaper.applyAnimated(source)
                         }
                     }
                     ForEach(library.items.filter(\.isVideo)) { item in
                         userTile(item)
                     }
                     if let outside = outsideVideo {
-                        WallpaperTile(title: (outside as NSString).lastPathComponent, selected: settings.wallpaperEnabled && settings.wallpaperSource == .video,
-                                      badge: "film") {
+                        tile(.video(URL(fileURLWithPath: outside)), title: (outside as NSString).lastPathComponent, badge: "film") {
                             Color.black.overlay(Image(systemName: "film").foregroundStyle(.white.opacity(0.7)))
-                        } action: {
-                            wallpaper.applyVideo(URL(fileURLWithPath: outside))
                         }
                     }
                     AddTile(title: "Video ekle…") { choose() }
@@ -123,11 +134,8 @@ struct WallpaperSettings: View {
             Section {
                 LazyVGrid(columns: columns, spacing: 12) {
                     ForEach(StillWallpaper.allCases) { still in
-                        WallpaperTile(title: still.title, selected: !settings.wallpaperEnabled && settings.wallpaperStill == still.rawValue,
-                                      busy: applying == still.rawValue) {
+                        tile(.builtIn(still), title: still.title) {
                             StillWallpaperView(style: still)
-                        } action: {
-                            applyBuiltIn(still)
                         }
                     }
                     ForEach(library.items.filter { !$0.isVideo }) { item in
@@ -148,7 +156,7 @@ struct WallpaperSettings: View {
             } header: {
                 Text("Hareketsiz")
             } footer: {
-                Text("Seçtiğin resim macOS'un masaüstü resmi olur. Kendi resimlerini ve videolarını ekleyebilir ya da bu sayfaya sürükleyip bırakabilirsin (JPEG, PNG, HEIC, WebP, GIF…; webden indirilenler JPEG'e çevrilir). Dosyalar Islet'in klasörüne kopyalanır, sağ tıkla silinir. İnternetten indirdiğin resimleri yalnızca kendin kullan: çoğu, sahibinin izni olmadan paylaşılamaz.")
+                Text("Kaydettiğin resim macOS'un masaüstü resmi olur ve bütün masaüstlerine (Space) geçer. Kendi resimlerini ve videolarını ekleyebilir ya da bu sayfaya sürükleyip bırakabilirsin (JPEG, PNG, HEIC, WebP, GIF…; webden indirilenler JPEG'e çevrilir). Dosyalar Islet'in klasörüne kopyalanır, sağ tıkla silinir. İnternetten indirdiğin resimleri yalnızca kendin kullan: çoğu, sahibinin izni olmadan paylaşılamaz.")
             }
 
             if settings.wallpaperEnabled && settings.wallpaperSource == .video {
@@ -195,6 +203,116 @@ struct WallpaperSettings: View {
         }
     }
 
+    // MARK: Preview
+
+    private var screenAspect: CGFloat {
+        guard let frame = NSScreen.main?.frame, frame.height > 0 else { return 16 / 10 }
+        return frame.width / frame.height
+    }
+
+    private var previewCard: some View {
+        HStack(alignment: .center, spacing: 18) {
+            Group {
+                if let pending {
+                    picture(pending, live: true)
+                } else {
+                    ZStack {
+                        Color.secondary.opacity(0.12)
+                        Image(systemName: "photo.on.rectangle.angled").font(.title).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .frame(width: 260, height: 260 / screenAspect)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.15), lineWidth: 1)
+            }
+            .overlay { if saving { ProgressView() } }
+
+            VStack(alignment: .leading, spacing: 10) {
+                if let pending {
+                    Text(title(pending)).font(.headline).lineLimit(2)
+                    Text(isCurrent(pending) ? "Şu an bu duvar kâğıdı kullanılıyor." : kindText(pending))
+                        .font(.caption).foregroundStyle(.secondary)
+                    HStack {
+                        Button("Vazgeç") { self.pending = nil; saveResult = nil }
+                            .keyboardShortcut(.cancelAction)
+                        Button("Duvar kâğıdı olarak kaydet") { save(pending) }
+                            .buttonStyle(.borderedProminent)
+                            .keyboardShortcut(.defaultAction)
+                            .disabled(saving || isCurrent(pending))
+                    }
+                } else {
+                    Text("Bir duvar kâğıdı seç").font(.headline)
+                    Text("Aşağıdan birine tıkla; burada önizlenir. Masaüstün, *Duvar kâğıdı olarak kaydet*'e basana kadar değişmez.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if let saveResult {
+                    Label(saveResult.text, systemImage: saveResult.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(saveResult.ok ? Color.green : Color.orange)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, 6)
+    }
+
+    @ViewBuilder
+    private func picture(_ choice: Choice, live: Bool) -> some View {
+        switch choice {
+        case .animated(let source):
+            GradientWallpaperView(style: source, isPaused: !live)
+        case .builtIn(let still):
+            StillWallpaperView(style: still)
+        case .video(let url), .image(let url):
+            if let item = library.items.first(where: { $0.url == url }), let image = library.thumbnail(item) {
+                Image(nsImage: image).resizable().scaledToFill()
+            } else {
+                Color.black.overlay(Image(systemName: "film").foregroundStyle(.white.opacity(0.7)))
+            }
+        }
+    }
+
+    private func title(_ choice: Choice) -> String {
+        switch choice {
+        case .animated(let source): source.title
+        case .builtIn(let still): still.title
+        case .video(let url), .image(let url): url.deletingPathExtension().lastPathComponent
+        }
+    }
+
+    private func kindText(_ choice: Choice) -> String {
+        switch choice {
+        case .animated: "Hareketli · Islet çizer, masaüstünde oynar."
+        case .video: "Video · masaüstünde döngüyle oynar."
+        case .builtIn, .image: "Hareketsiz · macOS masaüstü resmi olur, bütün masaüstlerine geçer."
+        }
+    }
+
+    private func isCurrent(_ choice: Choice) -> Bool {
+        switch choice {
+        case .animated(let source):
+            settings.wallpaperEnabled && settings.wallpaperSource == source
+        case .video(let url):
+            settings.wallpaperEnabled && settings.wallpaperSource == .video && settings.wallpaperVideoPath == url.path
+        case .builtIn(let still):
+            !settings.wallpaperEnabled && settings.wallpaperStill == still.rawValue
+        case .image(let url):
+            !settings.wallpaperEnabled && settings.wallpaperStill == url.path
+        }
+    }
+
+    // MARK: Tiles
+
+    private func tile<Content: View>(_ choice: Choice, title: String, badge: String? = nil,
+                                     @ViewBuilder content: @escaping () -> Content) -> WallpaperTile<Content> {
+        WallpaperTile(title: title, selected: pending == choice, inUse: isCurrent(choice), badge: badge, content: content) {
+            pending = choice
+            saveResult = nil
+        }
+    }
+
     /// The live video, when it's a file outside the library (picked before the library existed).
     private var outsideVideo: String? {
         let path = settings.wallpaperVideoPath
@@ -203,40 +321,51 @@ struct WallpaperSettings: View {
         return path
     }
 
+    private func choice(for item: WallpaperLibrary.Item) -> Choice {
+        item.isVideo ? .video(item.url) : .image(item.url)
+    }
+
     private func userTile(_ item: WallpaperLibrary.Item) -> some View {
-        let selected = item.isVideo
-            ? settings.wallpaperEnabled && settings.wallpaperSource == .video && settings.wallpaperVideoPath == item.url.path
-            : !settings.wallpaperEnabled && settings.wallpaperStill == item.url.path
-        return WallpaperTile(title: item.title, selected: selected, badge: item.isVideo ? "film" : nil) {
+        tile(choice(for: item), title: item.title, badge: item.isVideo ? "film" : nil) {
             if let image = library.thumbnail(item) {
                 Image(nsImage: image).resizable().scaledToFill()
             } else {
                 Color.secondary.opacity(0.15)
             }
-        } action: {
-            apply(item)
         }
         .contextMenu {
             Button("Finder'da göster") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
-            Button("Sil", role: .destructive) { library.remove(item) }
+            Button("Sil", role: .destructive) {
+                if pending == choice(for: item) { pending = nil }
+                library.remove(item)
+            }
         }
     }
 
-    private func apply(_ item: WallpaperLibrary.Item) {
-        if item.isVideo {
-            wallpaper.applyVideo(item.url)
-        } else {
-            wallpaper.applyStill(item.url, mark: item.url.path)
-        }
-    }
+    // MARK: Saving
 
-    private func applyBuiltIn(_ still: StillWallpaper) {
-        applying = still.rawValue
+    private func save(_ choice: Choice) {
+        saving = true
+        saveResult = nil
         Task { @MainActor in
-            // Let the spinner show before the picture is drawn at full size.
+            // Let the spinner show before a built-in picture is drawn at full size.
             try? await Task.sleep(for: .milliseconds(50))
-            wallpaper.applyBuiltIn(still)
-            applying = nil
+            let ok: Bool
+            switch choice {
+            case .animated(let source):
+                wallpaper.applyAnimated(source)
+                ok = true
+            case .video(let url):
+                wallpaper.applyVideo(url)
+                ok = true
+            case .builtIn(let still):
+                ok = wallpaper.applyBuiltIn(still)
+            case .image(let url):
+                ok = wallpaper.applyStill(url, mark: url.path)
+            }
+            saving = false
+            saveResult = ok ? (true, "Kaydedildi: \(title(choice))") : (false, "Duvar kâğıdı değiştirilemedi. Sistem Ayarları › Duvar Kâğıdı açıksa kapatıp yeniden dene.")
+            if ok { pending = nil }
         }
     }
 
@@ -249,11 +378,14 @@ struct WallpaperSettings: View {
         add(panel.urls)
     }
 
-    /// Copies the files in; a single one is put on straight away.
+    /// Copies the files in; a single one is picked for the preview (not put on yet).
     private func add(_ urls: [URL]) {
         Task { @MainActor in
             let added = await library.add(urls)
-            if added.count == 1, let item = added.first { apply(item) }
+            if let item = added.last {
+                pending = choice(for: item)
+                saveResult = nil
+            }
         }
     }
 
@@ -272,6 +404,7 @@ struct WallpaperSettings: View {
 private struct WallpaperTile<Content: View>: View {
     let title: String
     let selected: Bool
+    var inUse = false
     var busy = false
     var badge: String?
     @ViewBuilder let content: () -> Content
@@ -293,6 +426,16 @@ private struct WallpaperTile<Content: View>: View {
                                 .padding(5)
                         }
                     }
+                    .overlay(alignment: .topLeading) {
+                        if inUse {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: 13, weight: .semibold))
+                                .symbolRenderingMode(.palette)
+                                .foregroundStyle(.white, Color.green)
+                                .shadow(radius: 1.5)
+                                .padding(5)
+                        }
+                    }
                     .overlay { if busy { ProgressView().controlSize(.small) } }
                     .overlay {
                         RoundedRectangle(cornerRadius: 9, style: .continuous)
@@ -307,7 +450,7 @@ private struct WallpaperTile<Content: View>: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(title)
+        .help(inUse ? "\(title) · kullanılıyor" : title)
     }
 }
 

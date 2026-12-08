@@ -139,7 +139,7 @@ final class WallpaperLibrary {
     nonisolated private static func pictureThumbnail(_ url: URL) -> CGImage? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         return CGImageSourceCreateThumbnailAtIndex(source, 0, [
-            kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 360,
+            kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 720,
             kCGImageSourceCreateThumbnailWithTransform: true,
         ] as CFDictionary)
     }
@@ -147,7 +147,7 @@ final class WallpaperLibrary {
     nonisolated private static func videoFrame(_ url: URL) async -> CGImage? {
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
         generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(width: 360, height: 360)
+        generator.maximumSize = CGSize(width: 720, height: 720)
         return try? await generator.image(at: CMTime(seconds: 1, preferredTimescale: 600)).image
     }
 }
