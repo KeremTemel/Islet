@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>tr</string>
+	<key>CFBundleDisplayName</key>
+	<string>Islet</string>
+	<key>CFBundleExecutable</key>
+	<string>Islet</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIdentifier</key>
+	<string>app.islet.Islet</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Islet</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0.0</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleURLName</key>
+			<string>app.islet.Islet</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>islet</string>
+			</array>
+		</dict>
+	</array>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.productivity</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>15.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Islet, Music, Spotify ve tarayıcıda (YouTube Music vb.) çalan şarkıyı göstermek ve kontrol etmek, Terminal görünümünü de senin seçtiğin profile çevirmek için izin istiyor.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Islet, bağlanan kulaklıkları (AirPods vb.) göstermek için Bluetooth erişimi istiyor.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Islet, yüzle kilit açma açıksa kilitli Mac'i uyandırdığında yüzünü tanımak için kamerayı birkaç saniye kullanır. Görüntüler kaydedilmez.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Islet, yaklaşan etkinliklerini notch'ta göstermek için takvim erişimi istiyor.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Islet, ekran görüntülerinizi çamaşır ipine asmak için Masaüstüne kaydedilen yeni ekran görüntülerine bakar.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Islet, iPhone’dan AirDrop ile gelen dosyaları fark edip portal efektiyle göstermek için İndirilenler klasörüne bakar.</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Islet Portal, iPhone ile Mac arasında fotoğraf, video ve dosya aktarmak için yerel ağını kullanır.</string>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+</dict>
+</plist>
